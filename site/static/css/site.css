@@ -403,8 +403,12 @@ html, body { overflow-x: clip; }
 .cgroup { overflow-x: auto; }
 @media (max-width: 600px) {
   .cgroup header { flex-wrap: wrap; }
-  .cgroup td, .cgroup th { padding: 8px 10px; }
-  .cgroup input { width: 60px; }
+  .cgroup td, .cgroup th { padding: 8px 4px; }
+  .cgroup td:first-child, .cgroup th:first-child { padding-left: 10px; }
+  .cgroup td:last-child, .cgroup th:last-child { padding-right: 10px; }
+  .cgroup table { font-size: 13px; }
+  .cgroup .xbtn { font-size: 12px; }
+  .cgroup input { width: 46px; }
   .summary { padding: 18px; }
   .fieldset { padding: 18px; }
 }
