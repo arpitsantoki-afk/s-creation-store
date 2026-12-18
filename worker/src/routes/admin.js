@@ -9,6 +9,7 @@ import { ensureInvoiceNo, invoicePdf, packingSlipPdf } from '../lib/documents.js
 import { b64 } from '../lib/services.js';
 import repoPhotos from '../../../content/photos.json';
 import { CARRIERS } from '../../../shared/carriers.js';
+import { remindCart, REMIND_AFTER_HOURS } from '../lib/carts.js';
 
 const STATUSES = ['pending_payment', 'paid', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded'];
 const pdfRes = (bytes, name, inline = true) => new Response(bytes, { headers: { 'content-type': 'application/pdf', 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"`, 'cache-control': 'private, no-store' } });
@@ -456,6 +457,27 @@ export function adminRoutes(r) {
     for (const o of results.map(rowToOrder)) rows.push([o.number, o.invoiceNo || '', o.createdAt, o.status, o.customer.email, o.customer.name, o.address.country, o.currency, o.subtotal, o.shippingAmount, o.taxAmount, o.total, o.gateway, o.shipment?.tracking || o.tracking || '', o.groups.map((g) => `${g.code}×${g.qty}`).join(' ')]);
     const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     return new Response(csv, { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="orders.csv"' } });
+  });
+
+  // ---- saved carts ("You left items in your cart") ----
+  const cartRows = (env, where = '', ...args) => env.DB.prepare(`SELECT k.customer_id, k.items, k.currency, k.updated_at, k.reminded_at, c.email, c.name, c.company, c.phone
+    FROM carts k JOIN customers c ON c.id = k.customer_id WHERE k.items != '[]' ${where} ORDER BY k.updated_at DESC LIMIT 200`).bind(...args).all();
+  A('GET', '/api/admin/carts', 'orders', async (req, env) => {
+    const { results } = await cartRows(env);
+    return json({ remindAfterHours: REMIND_AFTER_HOURS, emailOn: !!(env.RESEND_API_KEY && env.EMAIL_FROM), carts: results.map((r) => {
+      const items = JSON.parse(r.items);
+      return { customerId: r.customer_id, email: r.email, name: r.name, company: r.company, phone: r.phone, updatedAt: r.updated_at, remindedAt: r.reminded_at, currency: r.currency,
+        pieces: items.reduce((n, i) => n + i.qty, 0), items };
+    }) });
+  });
+  A('POST', '/api/admin/carts/:id/remind', 'orders', async (req, env, ctx, p, s) => {
+    if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw bad('Email is not configured (RESEND_API_KEY / EMAIL_FROM)');
+    const { results } = await cartRows(env, 'AND k.customer_id = ?', +p.id);
+    if (!results[0]) throw new HttpError(404, 'No saved cart for this customer');
+    const [settings, products, fx] = await Promise.all([getSettings(env), listProducts(env, { publishedOnly: true }), getFx(env)]);
+    if (!(await remindCart(env, results[0], { settings, products, fx }))) throw bad('Nothing in this cart can be ordered any more');
+    await env.DB.prepare("UPDATE carts SET reminded_at = datetime('now') WHERE customer_id = ?").bind(+p.id).run();
+    return json({ ok: true });
   });
 
   // ---- messages ----

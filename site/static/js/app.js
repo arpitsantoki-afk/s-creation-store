@@ -24,7 +24,7 @@ export const session = {
   get token() { return store.get('sc_ctoken', null); },
   set(token, profile) { store.set('sc_ctoken', token); if (profile) store.set('sc_cprofile', profile); paintAccount(); },
   profile() { return store.get('sc_cprofile', null); },
-  clear() { try { localStorage.removeItem('sc_ctoken'); localStorage.removeItem('sc_cprofile'); } catch {} paintAccount(); },
+  clear() { try { localStorage.removeItem('sc_ctoken'); localStorage.removeItem('sc_cprofile'); localStorage.removeItem('sc_cart'); } catch {} paintAccount(); updateCount(); },
 };
 function paintAccount() {
   const p = session.token && session.profile();
@@ -76,7 +76,7 @@ function applyPrices() {
 // ---------------- cart ----------------
 const cart = {
   items: () => store.get('sc_cart', []),
-  save(items) { store.set('sc_cart', items.filter((i) => i.qty > 0)); updateCount(); },
+  save(items, { sync = true } = {}) { store.set('sc_cart', items.filter((i) => i.qty > 0)); updateCount(); if (sync) pushCart(); },
   setProductMix(productId, mix) { // mix: [{color,size,qty}] replaces this product's bulk lines (samples stay)
     const rest = cart.items().filter((i) => i.productId !== productId || i.sample);
     cart.save([...rest, ...mix.map((m) => ({ productId, ...m }))]);
@@ -94,6 +94,22 @@ const cart = {
     return n;
   },
 };
+// Signed-in carts are saved on the server, for "You left items in your cart" emails and other devices.
+let pushT;
+function pushCart() {
+  if (!session.token || !SC.api) return;
+  clearTimeout(pushT);
+  pushT = setTimeout(() => api('/api/account/cart', { method: 'PUT', body: { items: cart.items(), currency: cur } }).catch(() => {}), 800);
+}
+async function syncCart() {
+  if (!session.token || !SC.api) return;
+  try {
+    const local = cart.items();
+    if (local.length) { pushCart(); return; }
+    const d = await withTimeout(api('/api/account/cart'), 4000);
+    if (d.items?.length) cart.save(d.items, { sync: false });
+  } catch { /* offline or signed out */ }
+}
 // ---- Google Analytics 4 e-commerce events (no-op when GA isn't configured) ----
 function track(event, params = {}) { try { if (typeof window.gtag === 'function') window.gtag('event', event, params); } catch {} }
 const gaItem = (p, { color, size, qty = 1, price, sample } = {}) => ({ item_id: p.code || p.id, item_name: p.name, item_brand: SC.store?.name || 'S Creation',
@@ -199,7 +215,7 @@ async function initCartPage(root) {
   const products = await catalog();
   const draw = () => {
     const items = cart.items();
-    if (!items.length) { root.innerHTML = `<div class="empty"><p class="muted">${t(lang, 'emptyCart')}</p><a class="btn accent" href="${href('/products/')}">${t(lang, 'shopCollection')}</a></div>`; return; }
+    if (!items.length) { root.innerHTML = `<div class="empty"><p class="muted">${t(lang, 'emptyCart')}</p>${session.token ? '' : `<p><a class="link" href="${href('/account/')}?next=${encodeURIComponent(location.pathname)}">${t(lang, 'signIn')} →</a></p>`}<a class="btn accent" href="${href('/products/')}">${t(lang, 'shopCollection')}</a></div>`; return; }
     const priced = priceCart(items, products, settings, fx, curOrBase());
     root.innerHTML = `<div class="cartgrid"><div>${priced.groups.map((g) => {
       const p = products.find((x) => x.id === g.productId);
@@ -490,6 +506,7 @@ initHero();
 initSampleKit();
 paintAccount();
 await initCurrency();
+await syncCart();
 applyPrices();
 initPDP();
 initContact();

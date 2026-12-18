@@ -34,7 +34,7 @@ binding = "AI"
 
 # Daily FX refresh (05:30 IST) — also triggers a site rebuild if enabled in settings
 [triggers]
-crons = ["0 0 * * *"]
+crons = ["0 0 * * *", "30 * * * *"]   # midnight: FX + nightly publish; hourly: cart reminders
 
 # Secrets (set with `npx wrangler secret put NAME`):
 #   SESSION_SECRET          long random string for signing admin sessions and shipping quotes

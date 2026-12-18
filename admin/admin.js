@@ -112,7 +112,7 @@ const STATUS = ['pending_payment', 'paid', 'processing', 'shipped', 'delivered',
 // ---------- shell ----------
 let unread = 0;
 const can = (perm) => (user?.perms || []).includes(perm);
-const NAV = [['dashboard', 'Dashboard', 'dashboard'], ['orders', 'Orders', 'orders'], ['customers', 'Customers', 'orders'], ['products', 'Products', 'products'], ['messages', 'Messages', 'messages'],
+const NAV = [['dashboard', 'Dashboard', 'dashboard'], ['orders', 'Orders', 'orders'], ['customers', 'Customers', 'orders'], ['carts', 'Left carts', 'orders'], ['products', 'Products', 'products'], ['messages', 'Messages', 'messages'],
   ['settings', 'Settings', 'settings'], ['team', 'Team', 'team'], ['publish', 'Publish', 'publish']];
 function shell(active, title, inner, actions = '') {
   app.innerHTML = `<div class="shell"><aside class="side"><div class="logo"><i></i>S CREATION<button class="menu" aria-label="Menu" data-menu>☰</button></div>
@@ -588,6 +588,23 @@ function wireI18n(p, render) {
   });
 }
 
+// ---------- saved carts ----------
+async function viewCarts() {
+  const d = await api('/api/admin/carts');
+  const status = (c) => (c.remindedAt ? `<span class="pill">Reminded ${date(c.remindedAt)}</span>` : `<span class="pill">Reminder due ${d.remindAfterHours} h after last change</span>`);
+  shell('carts', 'Left carts', `<p class="muted">Carts of signed-in customers who haven't ordered yet. ${d.remindAfterHours} hours after the last change, the customer gets one "You left items in your cart" email and you get a copy. ${d.emailOn ? '' : '<b>Email is not configured, so no reminders are sent.</b>'}</p>` +
+    (d.carts.length ? d.carts.map((c) => `<div class="card"><div class="row"><b>${esc(c.name || c.email)}</b>${c.company ? `<span class="muted">· ${esc(c.company)}</span>` : ''}<span class="spacer"></span><span class="muted">Last change ${date(c.updatedAt)}</span></div>
+      <div><a href="mailto:${esc(c.email)}">${esc(c.email)}</a> ${esc(c.phone || '')}</div>
+      <p>${c.pieces} pcs: ${esc(c.items.map((i) => `${i.sample ? 'Sample · ' : ''}${i.productId.toUpperCase()} ${i.color} ${i.size} × ${i.qty}`).join(', '))}</p>
+      <div class="row">${status(c)}<span class="spacer"></span><button class="btn sm" data-remind="${c.customerId}" ${d.emailOn ? '' : 'disabled'}>Send reminder now</button></div></div>`).join('')
+      : '<div class="card empty">No saved carts right now.</div>'));
+  $$('[data-remind]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Send the "You left items in your cart" email to this customer now?')) return;
+    b.disabled = true;
+    try { await api('/api/admin/carts/' + b.dataset.remind + '/remind', { method: 'POST' }); toast('Reminder sent'); viewCarts(); } catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
+}
+
 // ---------- messages ----------
 async function viewMessages() {
   const { messages } = await api('/api/admin/messages');
@@ -762,6 +779,7 @@ async function route() {
     else if (view === 'products' && id) await viewProduct(id);
     else if (view === 'products') await viewProducts();
     else if (view === 'messages') await viewMessages();
+    else if (view === 'carts') await viewCarts();
     else if (view === 'settings') await viewSettings();
     else if (view === 'team') await viewTeam();
     else if (view === 'publish') await viewPublish();

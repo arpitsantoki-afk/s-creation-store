@@ -8,6 +8,7 @@ import { sendEmail, orderEmailHtml, b64 } from '../lib/services.js';
 import { customerFromReq } from '../lib/auth.js';
 import { ensureInvoiceNo, invoicePdf } from '../lib/documents.js';
 import { customerOrder } from './account.js';
+import { clearCart } from '../lib/carts.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COUNTRY_CUR = { US: 'USD', GB: 'GBP', IN: 'INR', AE: 'AED', AU: 'AUD', CA: 'CAD', SG: 'SGD', DE: 'EUR', FR: 'EUR', ES: 'EUR', IT: 'EUR', NL: 'EUR', IE: 'EUR', BE: 'EUR', AT: 'EUR', PT: 'EUR', FI: 'EUR', GR: 'EUR', LU: 'EUR', SK: 'EUR', SI: 'EUR', EE: 'EUR', LV: 'EUR', LT: 'EUR', MT: 'EUR', CY: 'EUR', HR: 'EUR', NZ: 'NZD', JP: 'JPY', CH: 'CHF', SA: 'SAR', QA: 'QAR' };
@@ -273,6 +274,7 @@ export function publicOrder(o) {
 
 export async function markPaid(env, ctx, o, payment) {
   let next = await updateOrder(env, o.id, { status: 'paid', paidAt: new Date().toISOString(), payment }, { type: 'paid', data: payment });
+  try { await clearCart(env, o.customerId ?? o.customer_id); } catch (e) { console.error('clear cart', e); }
   const settings = await getSettings(env);
   next.invoiceNo = await ensureInvoiceNo(env, next, settings);
   next.accountUrl = `${(settings.store.siteUrl || env.SITE_URL).replace(/\/$/, '')}/order/?id=${o.id}&t=${o.token}`;

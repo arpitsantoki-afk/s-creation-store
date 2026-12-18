@@ -23,11 +23,11 @@ async function rateLimit(env, key) {
 const fail = (env, key) => env.DB.prepare('INSERT INTO login_attempts (email, at) VALUES (?, ?)').bind(key, Date.now()).run();
 const siteUrl = (env, s) => (s.store.siteUrl || env.SITE_URL).replace(/\/$/, '');
 
-function brandedEmail(settings, title, bodyHtml) {
+export function brandedEmail(settings, title, bodyHtml) {
   return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#0E0E0E"><div style="background:#0E0E0E;color:#F2F1EE;padding:16px 22px;font-weight:800"><span style="display:inline-block;width:10px;height:10px;background:#D7FF3D;margin-right:8px"></span>${h(settings.store.name.toUpperCase())}</div>
   <div style="padding:22px;background:#F2F1EE"><h2 style="margin:0 0 12px">${h(title)}</h2>${bodyHtml}<p style="font-size:12px;color:#55534F;margin-top:24px">${h(settings.store.email)} · ${h(settings.store.phone)}</p></div></div>`;
 }
-const button = (href, label) => `<p><a href="${h(href)}" style="display:inline-block;background:#D7FF3D;color:#0E0E0E;border:2px solid #0E0E0E;padding:12px 18px;font-weight:700;text-decoration:none">${h(label)}</a></p>`;
+export const button = (href, label) => `<p><a href="${h(href)}" style="display:inline-block;background:#D7FF3D;color:#0E0E0E;border:2px solid #0E0E0E;padding:12px 18px;font-weight:700;text-decoration:none">${h(label)}</a></p>`;
 
 async function sendVerify(env, settings, c) {
   const tok = await sign(env.SESSION_SECRET, { k: 'verify', id: c.id, e: c.email }, 3 * 86400);

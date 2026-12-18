@@ -5,11 +5,13 @@ import { adminRoutes } from './routes/admin.js';
 import { accountRoutes } from './routes/account.js';
 import { getSettings, getStoredSecrets, DASHBOARD_SECRETS } from './lib/store.js';
 import { refreshFx, triggerPublish } from './lib/services.js';
+import { cartRoutes, runCartReminders } from './lib/carts.js';
 
 const router = new Router();
 publicRoutes(router);
 adminRoutes(router);
 accountRoutes(router);
+cartRoutes(router);
 
 export default {
   async fetch(req, env, ctx) {
@@ -38,6 +40,9 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    // Hourly: "You left items in your cart" reminders. The daily jobs below run only on the midnight trigger.
+    try { await runCartReminders(env); } catch (e) { console.error('Cart reminders failed', e); }
+    if (event.cron && event.cron !== '0 0 * * *') return;
     const settings = await getSettings(env);
     try { await refreshFx(env, settings); } catch (e) { console.error('FX refresh failed', e); }
     // Optional nightly rebuild so feeds/JSON-LD carry fresh converted prices.
