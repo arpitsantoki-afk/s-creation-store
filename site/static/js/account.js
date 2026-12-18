@@ -10,8 +10,9 @@ export async function initAccount(root, X) {
   let googleOn = false;
   api('/api/auth/config').then((c) => { googleOn = c.google; $$('[data-google]', root).forEach((el) => (el.hidden = !googleOn)); }).catch(() => {});
   const err = (el, e) => { el.innerHTML = `<div class="errbox" style="margin-top:12px">${esc(e.message || e)}</div>`; };
-  const googleHref = () => `${(window.SC.api || '').replace(/\/$/, '')}/api/auth/google?for=customer&return=${encodeURIComponent(location.origin + location.pathname + (q.get('next') ? '?next=' + q.get('next') : ''))}`;
-  const afterLogin = () => { if (q.get('next') === 'checkout') location.href = href('/checkout/'); else { history.replaceState(null, '', location.pathname); location.hash = '#orders'; route(); } };
+  const googleHref = () => `${(window.SC.api || '').replace(/\/$/, '')}/api/auth/google?for=customer&return=${encodeURIComponent(location.origin + location.pathname + (q.get('next') ? '?next=' + encodeURIComponent(q.get('next')) : ''))}`;
+  const backTo = /^\/(?!\/)[\w\-\/.%]*$/.test(q.get('next') || '') ? q.get('next') : null; // same-site paths only
+  const afterLogin = () => { if (q.get('next') === 'checkout') location.href = href('/checkout/'); else if (backTo) location.href = backTo; else { history.replaceState(null, '', location.pathname); location.hash = '#orders'; route(); } };
 
   // Returning from Google (#ctoken=… / #error=…)
   const frag = new URLSearchParams(location.hash.slice(1));

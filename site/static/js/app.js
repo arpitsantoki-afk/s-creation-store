@@ -1,5 +1,5 @@
 // S Creation storefront runtime: currency, cart, product order grid, checkout, order status.
-import { convert, format, tierPrice, priceCart } from './pricing.js';
+import { convert, format, tierPrice, priceCart, cartBulkQty } from './pricing.js';
 import { t, LOCALES } from './lib/i18n.js';
 import { garmentSVG, esc } from './lib/util.js';
 import { imgTag } from './img.js';
@@ -104,6 +104,12 @@ function sampleToast(n, name) {
   toast(`${t(lang, 'sampleAdded')}: ${esc(name)} — ${t(lang, 'kitPieces', { k: cart.samplePieces(), n: max })} · <a href="${href('/cart/')}">${t(lang, 'cart')} →</a>`, 5000);
 }
 function updateCount() { const n = cart.items().reduce((s, i) => s + i.qty, 0); for (const el of $$('[data-cart-count]')) el.textContent = n; }
+// Adding to the cart needs a signed-in customer: send guests to sign in, then back here.
+function needLogin() {
+  if (session.token) return false;
+  location.href = href('/account/') + '?next=' + encodeURIComponent(location.pathname);
+  return true;
+}
 function toast(html, ms = 3500) { const el = $('.toast'); if (!el) return; el.innerHTML = html; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), ms); }
 
 let catalogP;
@@ -141,16 +147,19 @@ function initPDP() {
   $('[data-thumbs]').addEventListener('click', (e) => { const b = e.target.closest('[data-img]'); if (b) showColor(color, +b.dataset.img); });
   $('[data-swatches]').addEventListener('click', (e) => { const b = e.target.closest('[data-color]'); if (b) showColor(b.dataset.color); });
 
+  const otherBulk = () => cartBulkQty(cart.items().filter((i) => i.productId !== P.id));
   const render = () => {
     const total = Object.values(qty).reduce((s, m) => s + Object.values(m).reduce((a, b) => a + b, 0), 0);
     const ok = total >= P.moq;
+    const other = otherBulk(), slabQty = Math.max(total, P.moq) + other;
     $('[data-total]').textContent = total;
     const prog = $('[data-progress]'); prog.classList.toggle('ok', ok); prog.firstElementChild.style.width = Math.min(100, (total / P.moq) * 100) + '%';
     $('[data-moqmsg]').textContent = ok ? '✓ ' + t(lang, 'moqMet') : `${P.moq - total} ${t(lang, 'toGo')}`;
-    const unitBase = tierPrice(P, Math.max(total, P.moq));
+    const unitBase = tierPrice(P, slabQty);
     const unit = conv(unitBase);
     $('[data-unit]').innerHTML = `${money(unit)} <small>${t(lang, 'perPc')}</small>`;
-    $$('[data-tier]').forEach((tr, i, all) => { const min = +tr.dataset.tier, next = all[i + 1] ? +all[i + 1].dataset.tier : Infinity; tr.classList.toggle('on', Math.max(total, P.moq) >= min && Math.max(total, P.moq) < next); });
+    $$('[data-tier]').forEach((tr, i, all) => { const min = +tr.dataset.tier, next = all[i + 1] ? +all[i + 1].dataset.tier : Infinity; tr.classList.toggle('on', slabQty >= min && slabQty < next); });
+    const sn = $('[data-slabnote]'); if (sn) { sn.hidden = !other; sn.textContent = other ? t(lang, 'slabCart', { n: other, k: total + other }) : ''; }
     $('[data-subtotal]').textContent = total ? money(+(unit * total).toFixed(2)) : '—';
     $('[data-mix]').innerHTML = Object.entries(qty).filter(([, m]) => Object.values(m).some(Boolean))
       .map(([c, m]) => `<div><b>${esc(c)}</b>: ${Object.entries(m).filter(([, n]) => n).map(([s, n]) => `${esc(s)}×${n}`).join(', ')}</div>`).join('');
@@ -164,14 +173,16 @@ function initPDP() {
     render();
   }));
   $('[data-add]').addEventListener('click', () => {
+    if (needLogin()) return;
     const mix = [];
     for (const [c, m] of Object.entries(qty)) for (const [s, n] of Object.entries(m)) if (n > 0) mix.push({ color: c, size: s, qty: n });
     cart.setProductMix(P.id, mix);
-    const total = mix.reduce((s, m) => s + m.qty, 0), unit = tierPrice(P, total);
+    const total = mix.reduce((s, m) => s + m.qty, 0), unit = tierPrice(P, cartBulkQty(cart.items()));
     track('add_to_cart', { currency: SC.baseCurrency, value: +(unit * total).toFixed(2), items: mix.map((m) => gaItem(P, { ...m, price: unit })) });
     toast(`${t(lang, 'added')} — <a href="${href('/cart/')}">${t(lang, 'cart')} →</a>`);
   });
   $('[data-sbadd]')?.addEventListener('click', () => {
+    if (needLogin()) return;
     const size = $('[data-sbsize]').value;
     const n = cart.addSample(P.id, color, size, 1);
     if (n) track('add_to_cart', { currency: SC.baseCurrency, items: [gaItem(P, { color, size, qty: n, sample: true })] });
@@ -205,6 +216,7 @@ async function initCartPage(root) {
       ${priced.samplePieces > priced.sampleLimit ? `<div class="warnbox" style="margin-bottom:16px">${t(lang, 'sampleOver', { n: priced.sampleLimit, k: priced.samplePieces - priced.sampleLimit })}</div>` : ''}
       <a class="link" href="${href('/products/')}">← ${t(lang, 'continueShopping')}</a></div>
       <aside class="summary"><h2 style="font-size:22px">${t(lang, 'yourCart')}</h2>
+        ${priced.slabQty ? `<p class="muted" style="font-size:13px;margin:0 0 8px">${t(lang, 'slabTotal', { n: priced.slabQty })}</p>` : ''}
         <div class="row"><span>${t(lang, 'subtotal')}</span><b>${money(priced.subtotal)}</b></div>
         <div class="row muted"><span>${t(lang, 'shipping')}</span><span>DHL Express — ${t(lang, 'checkout').toLowerCase()}</span></div>
         <div class="row total"><span>${t(lang, 'total')}</span><span>${money(priced.subtotal)}</span></div>
@@ -232,6 +244,7 @@ const COUNTRIES = 'AD AE AF AG AI AL AM AO AR AT AU AW AZ BA BB BD BE BF BG BH B
 async function initCheckout(root) {
   const items = cart.items();
   if (!items.length) { location.href = href('/cart/'); return; }
+  if (!session.token) { location.href = href('/account/') + '?next=checkout'; return; }
   const products = await catalog();
   { const pc = priceCart(items, products, settings, fx, settings.baseCurrency);
     track('begin_checkout', { currency: settings.baseCurrency, value: pc.subtotal, items: pc.groups.flatMap((g) => g.lines.map((l) => ({ item_id: g.code, item_name: g.name, item_variant: `${l.color} / ${l.size}`, price: g.unit, quantity: l.qty }))) }); }
@@ -240,6 +253,7 @@ async function initCheckout(root) {
   const saved = store.get('sc_checkout', {});
   let me = null;
   if (session.token) { try { me = (await api('/api/account/me')).profile; session.set(session.token, me); } catch { me = null; } }
+  if (!me && !session.token) { location.href = href('/account/') + '?next=checkout'; return; } // signed out (expired session)
   if (me) {
     const def = me.addresses.find((a) => a.isDefault) || me.addresses[0];
     Object.assign(saved, { email: me.email, name: saved.name || me.name, phone: saved.phone || me.phone, company: saved.company || me.company, taxId: saved.taxId || me.taxId });
@@ -410,6 +424,7 @@ function initSampleKit() {
   root.addEventListener('click', (e) => {
     const add = e.target.closest('[data-skadd]'), rm = e.target.closest('[data-skrm]');
     if (add) {
+      if (needLogin()) return;
       const r = add.closest('[data-skp]'), color = $('[data-skc]', r).value, size = $('[data-sks]', r).value;
       const n = cart.addSample(r.dataset.skp, color, size, +$('[data-skq]', r).value || 1);
       if (n) track('add_to_cart', { currency: SC.baseCurrency, items: [{ item_id: r.dataset.skp, item_name: names[r.dataset.skp], item_variant: `${color} / ${size}`, item_list_name: 'Sample kit', quantity: n }] });

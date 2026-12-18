@@ -53,9 +53,15 @@ export function samplePrice(product, settings) {
   return +(base * (1 + (Number(sm.markupPct) || 0) / 100)).toFixed(2);
 }
 
+/** Bulk (non-sample) pieces across the whole cart: the quantity every product's price slab is read at. */
+export function cartBulkQty(items) {
+  return (items || []).reduce((n, i) => n + (i.sample ? 0 : Math.max(0, Math.floor(Number(i.qty) || 0))), 0);
+}
+
 /**
  * Price a cart. items: [{productId, color, size, qty, sample?}]
- * Bulk lines are grouped per product (MOQ + tiers apply). Sample lines form their own
+ * Bulk lines are grouped per product. Each product's MOQ is checked on its own quantity, but its price
+ * slab (tiers) is chosen by the total bulk quantity of the whole cart (all products, samples excluded). Sample lines form their own
  * group per product: no MOQ, priced per piece, limited to settings.samples.maxPieces per order.
  */
 export function priceCart(items, products, settings, fx, cur) {
@@ -73,9 +79,10 @@ export function priceCart(items, products, settings, fx, cur) {
     groups[k].qty += qty;
   }
   let subtotal = 0, weightG = 0, samplePieces = 0;
+  const slabQty = Object.values(groups).reduce((n, g) => n + (g.sample ? 0 : g.qty), 0);
   const out = [];
   for (const g of Object.values(groups)) {
-    const baseUnit = g.sample ? samplePrice(g.product, settings) : tierPrice(g.product, g.qty);
+    const baseUnit = g.sample ? samplePrice(g.product, settings) : tierPrice(g.product, slabQty);
     const unit = convert(baseUnit, cur, settings, fx);
     const total = +(unit * g.qty).toFixed(decimals(cur));
     subtotal += total;
@@ -90,7 +97,7 @@ export function priceCart(items, products, settings, fx, cur) {
   out.sort((a, b) => a.sample - b.sample);
   const sampleLimit = Number(sm.maxPieces) || 5;
   const samplesOk = !samplePieces || (sm.enabled !== false && samplePieces <= sampleLimit);
-  return { currency: cur, groups: out, subtotal: +subtotal.toFixed(decimals(cur)), weightG, samplePieces, sampleLimit,
+  return { currency: cur, groups: out, subtotal: +subtotal.toFixed(decimals(cur)), weightG, samplePieces, sampleLimit, slabQty,
     ok: out.length > 0 && out.every((g) => g.meetsMoq) && samplesOk };
 }
 

@@ -311,6 +311,7 @@ function productPage(ctx, p0) {
     <table class="tiers"><thead><tr><th>${t(lang, 'qty')}</th><th>${t(lang, 'unitPrice')}</th></tr></thead><tbody>
       ${tiers.map((x, i) => `<tr data-tier="${x.min}"><td>${tiers[i + 1] ? (tiers[i + 1].min - 1 > x.min ? `${x.min}–${tiers[i + 1].min - 1}` : x.min) : x.min + '+'} ${t(lang, 'pcs')}</td><td><span data-price="${x.price}">${fmtBase(x.price, S)}</span></td></tr>`).join('')}
     </tbody></table>
+    ${tiers.length > 1 ? `<p class="muted" style="font-size:13px;margin:-8px 0 16px">${t(lang, 'slabHint')}</p><p class="okbox" style="font-size:13px;margin:-8px 0 16px" data-slabnote hidden></p>` : ''}
     <h2 class="mono" style="font-size:12px;margin:0 0 4px">${t(lang, 'buildOrder')}</h2>
     <p class="muted" style="font-size:13px;margin:0">${t(lang, 'buildOrderHint')}</p>
     <div class="swatchrow" role="group" aria-label="${t(lang, 'colour')}" data-swatches>

@@ -89,6 +89,7 @@ export function publicRoutes(r) {
   });
 
   r.add('POST', '/api/checkout', async (req, env, ctx) => {
+    if (!(await customerFromReq(req, env))) return json({ error: 'Please sign in to place an order.' }, 401);
     const b = await body(req);
     const [settings, products, fx] = await Promise.all([getSettings(env), listProducts(env, { publishedOnly: true }), getFx(env)]);
     const cur = clean(b.currency, 3).toUpperCase();
